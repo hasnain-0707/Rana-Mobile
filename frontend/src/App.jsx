@@ -46,7 +46,17 @@ const inventoryCategories = [
   { key: 'battery-fuel-gauge-ic', label: 'Battery / Fuel Gauge IC', icon: 'bi-battery-charging' },
   { key: 'camera-ic', label: 'Camera IC', icon: 'bi-camera-reels' },
 ];
-const categoryInfo = (key) => inventoryCategories.find((c) => c.key === key) || inventoryCategories[0];
+const categoryInfo = (key) => inventoryCategories.find((c) => c.key === key)
+  || { key, label: String(key || 'Other').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), icon: 'bi-box-seam' };
+function allCategories() {
+  const known = new Map(inventoryCategories.map((c) => [c.key, c]));
+  try {
+    (JSON.parse(localStorage.getItem('rana_products')) || []).forEach((m) => {
+      if (m.category && !known.has(m.category)) known.set(m.category, categoryInfo(m.category));
+    });
+  } catch { /* noop */ }
+  return [...known.values()];
+}
 const brandLabel = (mobile) => mobile.brand?.name || mobile.name;
 
 /* Shop catalog starts empty — products are added from the admin panel
@@ -296,7 +306,7 @@ function MobileCard({ mobile }) {
           <i className={`bi ${favs.has(mobile._id) ? 'bi-heart-fill' : 'bi-heart'}`} />
         </button>
         <button type="button" aria-label="Compare" className={`card-action cmp ${compare.has(mobile._id) ? 'on' : ''}`}
-          onClick={stop(() => compare.toggle(mobile, 3))}>
+          onClick={stop(() => compare.toggle(mobile))}>
           <i className="bi bi-bar-chart" />
         </button>
         <strong className="image-name-fallback">{mobile.name}</strong>
@@ -324,7 +334,7 @@ function CategoryLinks({ selectedCategory, onSelectCategory }) {
   const navigate = useNavigate();
   return (
     <div className="category-link-grid home-category-grid">
-      {inventoryCategories.map((category) => (
+      {allCategories().map((category) => (
         <button type="button" aria-pressed={selectedCategory === category.key}
           className={`category-link reveal ${selectedCategory === category.key ? 'active' : ''}`}
           key={category.key}
@@ -384,7 +394,7 @@ function Home() {
             </div>
             <div className="hero-stats">
               <div><strong>{brands.length}</strong><small>Brands</small></div>
-              <div><strong>{inventoryCategories.length}</strong><small>Categories</small></div>
+              <div><strong>{allCategories().length}</strong><small>Categories</small></div>
               <div><strong>100%</strong><small>Checking warranty</small></div>
             </div>
           </div>
@@ -497,7 +507,7 @@ function Mobiles() {
   const [demo, setDemo] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const [brand, setBrand] = useState('');
-  const [maxPrice, setMaxPrice] = useState(200000);
+  const [maxPrice, setMaxPrice] = useState(null);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [favsOnly, setFavsOnly] = useState(false);
   const favs = useLocalList('rana_favs');
@@ -518,7 +528,7 @@ function Mobiles() {
     let list = all.filter((m) =>
       (!search || m.name.toLowerCase().includes(search.toLowerCase()) || m.brand?.name?.toLowerCase().includes(search.toLowerCase())) &&
       (!brand || m.brand?.name === brand) &&
-      Number(m.price) <= maxPrice &&
+      (maxPrice === null || Number(m.price) <= maxPrice) &&
       (!inStockOnly || m.stock) &&
       (!featuredOnly || m.featured) &&
       (!favsOnly || favs.has(m._id)));
@@ -554,9 +564,11 @@ function Mobiles() {
             <option value="name">Name A–Z</option>
           </select>
           <label className="price-range">
-            <span>Max {money(maxPrice)}</span>
-            <input type="range" min="20000" max="200000" step="5000" value={maxPrice}
+            <span>{maxPrice === null ? 'Qeemat: koi limit nahi' : `Max ${money(maxPrice)}`}</span>
+            <input type="range" min="0" max={Math.max(10000, ...all.map((m) => Number(m.price) || 0))}
+              step="1000" value={maxPrice ?? Math.max(10000, ...all.map((m) => Number(m.price) || 0))}
               onChange={(e) => setMaxPrice(Number(e.target.value))} />
+            {maxPrice !== null && <button type="button" className="btn btn-link btn-sm p-0 text-start" onClick={() => setMaxPrice(null)}>Limit khatam karein</button>}
           </label>
           <label className="check-chip"><input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} /> In stock</label>
           <label className="check-chip"><input type="checkbox" checked={favsOnly} onChange={(e) => setFavsOnly(e.target.checked)} /> <i className="bi bi-heart-fill" /> Favourites</label>
@@ -608,7 +620,7 @@ function InventoryPage() {
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${category.label.toLowerCase()}`} />
         </div>
         <div className="category-chips">
-          {inventoryCategories.slice(0, 10).map((c) => (
+          {allCategories().map((c) => (
             <Link key={c.key} to={`/inventory/${c.key}`} className={c.key === category.key ? 'active' : ''}>
               <i className={`bi ${c.icon}`} /> {c.label}
             </Link>
@@ -741,7 +753,7 @@ function MobileDetails() {
               <button type="button" className="btn btn-outline-dark btn-lg" onClick={() => favs.toggle(mobile)}>
                 <i className={`bi ${favs.has(mobile._id) ? 'bi-heart-fill text-danger' : 'bi-heart'}`} /> Favourite
               </button>
-              <button type="button" className="btn btn-outline-dark btn-lg" onClick={() => compare.toggle(mobile, 3)}>
+              <button type="button" className="btn btn-outline-dark btn-lg" onClick={() => compare.toggle(mobile)}>
                 <i className="bi bi-bar-chart" /> Compare
               </button>
               <button type="button" className="btn btn-outline-secondary btn-lg" onClick={share}>
@@ -903,33 +915,143 @@ function Contact() {
   );
 }
 
-/* Local admin — no backend. Password: rana123 (change ADMIN_PASSWORD below).
-   Added products + customer inquiries live in this browser localStorage. */
+/* Local admin — no backend, no limits. Password: rana123 (change below).
+   Any product/category/brand/field can be added; data lives in localStorage. */
 const ADMIN_PASSWORD = 'rana123';
+const emptyForm = {
+  name: '', brand: '', price: '', oldPrice: '', category: 'mobile', customCategory: '',
+  image: '', description: '', colors: '', quantity: '', stock: true, featured: false,
+  specs: [{ key: '', value: '' }],
+};
 function LocalAdmin() {
   const [unlocked, setUnlocked] = useState(sessionStorage.getItem('rana_admin') === '1');
   const [password, setPassword] = useState('');
   const [products, setProducts] = useState(localProducts);
+  const [editingId, setEditingId] = useState(null);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [bulkText, setBulkText] = useState('');
+  const [notice, setNotice] = useState('');
   const [inquiries, setInquiries] = useState(() => {
     try { return JSON.parse(localStorage.getItem('rana_inquiries')) || []; } catch { return []; }
   });
-  const [form, setForm] = useState({ name: '', brand: 'Samsung', price: '', category: 'mobile', image: '', stock: true, featured: false });
+  const [form, setForm] = useState(emptyForm);
   useReveal(products.length);
 
   const saveProducts = (next) => { setProducts(next); localStorage.setItem('rana_products', JSON.stringify(next)); };
-  const addProduct = (e) => {
-    e.preventDefault();
-    const slug = form.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
-    saveProducts([{
-      _id: `local-${Date.now()}`, slug: `${slug}-${Date.now().toString(36)}`,
+  const slugify = (t) => t.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'item';
+  const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(''), 3500); };
+
+  const buildProduct = (base = {}) => {
+    const category = form.customCategory.trim() ? slugify(form.customCategory) : form.category;
+    const specifications = {};
+    form.specs.forEach(({ key, value }) => { if (key.trim() && value.trim()) specifications[key.trim()] = value.trim(); });
+    return {
+      ...base,
+      _id: base._id || `local-${Date.now()}`,
+      slug: base.slug || `${slugify(form.name)}-${Date.now().toString(36)}`,
       name: form.name.trim(),
-      brand: { name: form.brand.trim(), slug: form.brand.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') },
-      price: Number(form.price) || 0, oldPrice: null, image: form.image.trim() || null,
-      category: form.category, stock: form.stock, featured: form.featured,
-      description: 'Rana Mobile Shop par available hai. WhatsApp par confirm karein.',
-      specifications: {}, colors: [],
-    }, ...products]);
-    setForm({ ...form, name: '', price: '', image: '' });
+      brand: { name: form.brand.trim() || 'Rana Mobile', slug: slugify(form.brand.trim() || 'Rana Mobile') },
+      price: Number(form.price) || 0,
+      oldPrice: Number(form.oldPrice) || null,
+      image: form.image.trim() || null,
+      category,
+      stock: form.stock,
+      featured: form.featured,
+      quantity: Number(form.quantity) || 0,
+      description: form.description.trim() || 'Rana Mobile Shop par available hai. WhatsApp par confirm karein.',
+      specifications,
+      colors: form.colors.split(',').map((c) => c.trim()).filter(Boolean),
+    };
+  };
+
+  const submitProduct = (e) => {
+    e.preventDefault();
+    if (editingId) {
+      saveProducts(products.map((m) => (m._id === editingId ? buildProduct(m) : m)));
+      flash('Product update ho gaya ✔');
+    } else {
+      saveProducts([buildProduct(), ...products]);
+      flash('Product add ho gaya ✔ Website par dikh raha hoga.');
+    }
+    setForm(emptyForm); setEditingId(null);
+  };
+
+  const startEdit = (m) => {
+    setEditingId(m._id);
+    setForm({
+      name: m.name, brand: m.brand?.name || '', price: m.price ?? '', oldPrice: m.oldPrice ?? '',
+      category: inventoryCategories.some((c) => c.key === m.category) ? m.category : 'mobile',
+      customCategory: inventoryCategories.some((c) => c.key === m.category) ? '' : categoryInfo(m.category).label,
+      image: m.image && !m.image.startsWith('data:') ? m.image : '',
+      description: m.description || '', colors: (m.colors || []).join(', '),
+      quantity: m.quantity ?? '', stock: m.stock !== false, featured: !!m.featured,
+      specs: Object.entries(m.specifications || {}).length
+        ? Object.entries(m.specifications).map(([key, value]) => ({ key, value }))
+        : [{ key: '', value: '' }],
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const onPhoto = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 900 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        setForm((f) => ({ ...f, image: canvas.toDataURL('image/jpeg', 0.82) }));
+        flash('Photo lag gayi ✔');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const bulkAdd = () => {
+    const rows = bulkText.split('\n').map((r) => r.trim()).filter(Boolean);
+    const added = rows.map((row, i) => {
+      const [name, brand = 'Rana Mobile', price = '0', category = 'mobile'] = row.split(',').map((x) => x.trim());
+      return {
+        _id: `local-${Date.now()}-${i}`, slug: `${slugify(name)}-${Date.now().toString(36)}${i}`,
+        name, brand: { name: brand, slug: slugify(brand) }, price: Number(price) || 0,
+        oldPrice: null, image: null, category: slugify(category), stock: true, featured: false,
+        quantity: 0, description: 'Rana Mobile Shop par available hai. WhatsApp par confirm karein.',
+        specifications: {}, colors: [],
+      };
+    }).filter((m) => m.name);
+    if (!added.length) return flash('Pehle lines likho: Naam, Brand, Qeemat, Category');
+    saveProducts([...added, ...products]);
+    setBulkText('');
+    flash(`${added.length} products add ho gaye ✔`);
+  };
+
+  const exportBackup = () => {
+    const blob = new Blob([JSON.stringify({ products, inquiries }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'rana-mobile-backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const importBackup = (file) => {
+    if (!file) return;
+    file.text().then((text) => {
+      try {
+        const data = JSON.parse(text);
+        const list = Array.isArray(data) ? data : data.products;
+        if (!Array.isArray(list)) throw new Error('bad file');
+        saveProducts(list);
+        if (Array.isArray(data.inquiries)) {
+          setInquiries(data.inquiries);
+          localStorage.setItem('rana_inquiries', JSON.stringify(data.inquiries));
+        }
+        flash('Backup restore ho gaya ✔');
+      } catch { flash('Ye backup file sahi nahi hai'); }
+    });
   };
 
   if (!unlocked) {
@@ -951,44 +1073,124 @@ function LocalAdmin() {
       </Layout>
     );
   }
+
+  const visible = products.filter((m) =>
+    !adminSearch || m.name.toLowerCase().includes(adminSearch.toLowerCase())
+    || m.brand?.name?.toLowerCase().includes(adminSearch.toLowerCase())
+    || categoryInfo(m.category).label.toLowerCase().includes(adminSearch.toLowerCase()));
+  const brandSuggestions = [...new Set(products.map((m) => m.brand?.name).filter(Boolean))];
+
   return (
     <Layout>
       <main className="container page-space">
-        <SectionHeading eyebrow="Admin panel" title="Products aur inquiries" />
+        <SectionHeading eyebrow="Admin panel" title="Kuch bhi add karein — koi limit nahi" />
+        {notice && <div className="demo-banner" style={{ background: '#dcfce7', borderColor: '#86efac', color: '#14532d' }}>{notice}</div>}
+
         <div className="filter-panel" style={{ display: 'block' }}>
-          <h4>Naya product add karein</h4>
-          <form className="contact-form" style={{ border: 0, padding: 0, marginTop: 12 }} onSubmit={addProduct}>
-            <input required placeholder="Product naam — maslan Samsung Galaxy A16" value={form.name}
+          <h4>{editingId ? 'Product edit karein' : 'Naya product add karein'}</h4>
+          <p className="text-muted">Sirf naam zaroori hai — baqi sab optional. Mobile, panel, battery, charger, ya koi bhi cheez.</p>
+          <form className="contact-form" style={{ border: 0, padding: 0, marginTop: 12 }} onSubmit={submitProduct}>
+            <input required placeholder="Product naam * — maslan Samsung Galaxy A16 / A15 Panel / 5000mAh Battery" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <input required placeholder="Brand — maslan Samsung" value={form.brand}
+            <input placeholder="Brand — maslan Samsung, Infinix, ya koi bhi naya brand" value={form.brand} list="brand-suggestions"
               onChange={(e) => setForm({ ...form, brand: e.target.value })} />
-            <input required type="number" min="0" placeholder="Qeemat (Rs.)" value={form.price}
-              onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <datalist id="brand-suggestions">{brandSuggestions.map((b) => <option key={b} value={b} />)}</datalist>
+            <div className="d-flex gap-2 flex-wrap">
+              <input type="number" min="0" placeholder="Qeemat Rs. (optional)" value={form.price} style={{ flex: 1 }}
+                onChange={(e) => setForm({ ...form, price: e.target.value })} />
+              <input type="number" min="0" placeholder="Purani qeemat (discount ke liye)" value={form.oldPrice} style={{ flex: 1 }}
+                onChange={(e) => setForm({ ...form, oldPrice: e.target.value })} />
+              <input type="number" min="0" placeholder="Quantity" value={form.quantity} style={{ flex: 1 }}
+                onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            </div>
             <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-              {inventoryCategories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              {allCategories().map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
             </select>
-            <input placeholder="Photo ka link (optional)" value={form.image}
+            <input placeholder="Ya nayi category likho — maslan Covers, Handsfree, Memory Card (ye category ban jayegi)" value={form.customCategory}
+              onChange={(e) => setForm({ ...form, customCategory: e.target.value })} />
+            <label className="check-chip" style={{ justifyContent: 'center', padding: 14 }}>
+              <i className="bi bi-camera" /> Computer/mobile se photo lagao
+              <input type="file" accept="image/*" hidden onChange={(e) => onPhoto(e.target.files[0])} />
+            </label>
+            {form.image?.startsWith('data:') && <img src={form.image} alt="" style={{ maxWidth: 220, borderRadius: 12 }} />}
+            <input placeholder="Ya photo ka link (optional)" value={form.image.startsWith('data:') ? '' : form.image}
               onChange={(e) => setForm({ ...form, image: e.target.value })} />
-            <label className="check-chip"><input type="checkbox" checked={form.stock}
-              onChange={(e) => setForm({ ...form, stock: e.target.checked })} /> In stock</label>
-            <label className="check-chip"><input type="checkbox" checked={form.featured}
-              onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> Featured</label>
-            <button className="btn btn-success btn-lg" type="submit">Product add karein</button>
+            <textarea rows="3" placeholder="Description (optional)" value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <input placeholder="Colors — comma se alag: Black, Blue, White" value={form.colors}
+              onChange={(e) => setForm({ ...form, colors: e.target.value })} />
+            <div>
+              <b>Specifications</b> <small className="text-muted">(jitni chaho add karo — RAM, Battery, Size, Warranty…)</small>
+              {form.specs.map((spec, i) => (
+                <div className="d-flex gap-2 mt-2" key={i}>
+                  <input placeholder="Naam — RAM" value={spec.key} style={{ flex: 1 }}
+                    onChange={(e) => setForm({ ...form, specs: form.specs.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)) })} />
+                  <input placeholder="Value — 8 GB" value={spec.value} style={{ flex: 1 }}
+                    onChange={(e) => setForm({ ...form, specs: form.specs.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
+                  <button type="button" className="btn btn-outline-danger"
+                    onClick={() => setForm({ ...form, specs: form.specs.filter((_, j) => j !== i) })}>×</button>
+                </div>
+              ))}
+              <button type="button" className="btn btn-outline-dark btn-sm mt-2"
+                onClick={() => setForm({ ...form, specs: [...form.specs, { key: '', value: '' }] })}>+ Specification add karo</button>
+            </div>
+            <div className="d-flex gap-2 flex-wrap">
+              <label className="check-chip"><input type="checkbox" checked={form.stock}
+                onChange={(e) => setForm({ ...form, stock: e.target.checked })} /> In stock</label>
+              <label className="check-chip"><input type="checkbox" checked={form.featured}
+                onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> Featured (home par dikhao)</label>
+            </div>
+            <div className="d-flex gap-2 flex-wrap">
+              <button className="btn btn-success btn-lg" type="submit">{editingId ? 'Update karein' : 'Product add karein'}</button>
+              {editingId && <button type="button" className="btn btn-outline-secondary btn-lg"
+                onClick={() => { setEditingId(null); setForm(emptyForm); }}>Cancel</button>}
+            </div>
           </form>
         </div>
 
-        <h3 className="mt-5">Admin ke add kiye products ({products.length})</h3>
-        {products.length ? (
+        <div className="filter-panel" style={{ display: 'block' }}>
+          <h4>Ek saath bohat saare products</h4>
+          <p className="text-muted">Har line mein: <code>Naam, Brand, Qeemat, Category</code> — maslan:<br />
+            <code>Samsung Galaxy A16, Samsung, 52000, mobile</code><br />
+            <code>A15 Battery, Samsung, 2850, battery</code></p>
+          <textarea rows="5" className="form-control" placeholder="Yahan lines paste karo…" value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)} />
+          <button type="button" className="btn btn-dark mt-3" onClick={bulkAdd}>Saare add karein</button>
+        </div>
+
+        <div className="d-flex gap-2 flex-wrap mt-4">
+          <button type="button" className="btn btn-outline-dark" onClick={exportBackup}>
+            <i className="bi bi-download" /> Backup download karein</button>
+          <label className="btn btn-outline-dark">
+            <i className="bi bi-upload" /> Backup restore karein
+            <input type="file" accept="application/json" hidden onChange={(e) => importBackup(e.target.files[0])} />
+          </label>
+        </div>
+
+        <h3 className="mt-5">Mere products ({products.length})</h3>
+        <div className="search-box mb-4">
+          <i className="bi bi-search" />
+          <input placeholder="Product, brand ya category search karein" value={adminSearch}
+            onChange={(e) => setAdminSearch(e.target.value)} />
+        </div>
+        {visible.length ? (
           <div className="mobile-grid">
-            {products.map((m) => (
+            {visible.map((m) => (
               <div key={m._id}>
                 <MobileCard mobile={m} />
-                <button type="button" className="btn btn-outline-danger btn-sm mt-2"
-                  onClick={() => saveProducts(products.filter((x) => x._id !== m._id))}>Delete karein</button>
+                <div className="d-flex gap-2 mt-2 flex-wrap">
+                  <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => startEdit(m)}>Edit</button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => {
+                    saveProducts([{ ...m, _id: `local-${Date.now()}`, slug: `${m.slug}-copy-${Date.now().toString(36)}`, name: `${m.name} (Copy)` }, ...products]);
+                    flash('Copy ban gayi ✔');
+                  }}>Copy</button>
+                  <button type="button" className="btn btn-outline-danger btn-sm"
+                    onClick={() => saveProducts(products.filter((x) => x._id !== m._id))}>Delete</button>
+                </div>
               </div>
             ))}
           </div>
-        ) : <Empty text="Abhi koi product add nahi kiya — upar form se add karein." />}
+        ) : <Empty text="Abhi koi product nahi — upar form se pehla product add karein." />}
 
         <h3 className="mt-5">Customer inquiries ({inquiries.length})</h3>
         {inquiries.length ? inquiries.map((inq, i) => (
