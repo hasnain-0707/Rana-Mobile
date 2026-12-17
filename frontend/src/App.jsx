@@ -49,41 +49,9 @@ const inventoryCategories = [
 const categoryInfo = (key) => inventoryCategories.find((c) => c.key === key) || inventoryCategories[0];
 const brandLabel = (mobile) => mobile.brand?.name || mobile.name;
 
-/* Demo catalog — shown only when the backend API is unreachable or empty,
-   so the shop never looks blank. Clearly labelled in the UI. */
-const demoBrands = ['Samsung', 'Apple', 'Xiaomi', 'Infinix', 'Tecno', 'Vivo'].map((name) => ({
-  _id: `brand-${name}`, name, slug: name.toLowerCase(), modelCount: 2,
-}));
-const demoImg = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=900&q=85`;
-const demoMobiles = [
-  ['Samsung Galaxy A15', 'Samsung', 42999, 47999, 'photo-1610945415295-d9bbf067e59', true, { display: '6.5" Super AMOLED 90Hz', ram: '8 GB', storage: '256 GB', camera: '50 MP triple', battery: '5000 mAh' }],
-  ['iPhone 13', 'Apple', 184999, 199999, 'photo-1592750475338-74cb14b21085', true, { display: '6.1" Super Retina XDR', ram: '4 GB', storage: '128 GB', camera: '12 MP dual', battery: '3240 mAh' }],
-  ['Redmi Note 13', 'Xiaomi', 54999, 59999, 'photo-1598327105666-5b89351aff97', true, { display: '6.67" AMOLED 120Hz', ram: '8 GB', storage: '256 GB', camera: '108 MP triple', battery: '5000 mAh' }],
-  ['Infinix Hot 40i', 'Infinix', 32999, 36999, 'photo-1511707171634-5f897ff02aa9', false, { display: '6.56" IPS 90Hz', ram: '8 GB', storage: '128 GB', camera: '50 MP dual', battery: '5000 mAh' }],
-  ['Tecno Spark 20', 'Tecno', 35999, null, 'photo-1580910051074-3eb694886505', false, { display: '6.6" IPS 90Hz', ram: '8 GB', storage: '256 GB', camera: '50 MP dual', battery: '5000 mAh' }],
-  ['Vivo Y27s', 'Vivo', 44999, 49999, 'photo-1567581935884-3349723552ca', false, { display: '6.64" IPS 90Hz', ram: '8 GB', storage: '128 GB', camera: '50 MP dual', battery: '5000 mAh' }],
-  ['Samsung Galaxy A05s', 'Samsung', 38999, null, 'photo-1574944985070-8f3ebc6b79d2', false, { display: '6.7" PLS LCD 90Hz', ram: '6 GB', storage: '128 GB', camera: '50 MP triple', battery: '5000 mAh' }],
-  ['Redmi 13C', 'Xiaomi', 31999, 34999, 'photo-1601784551446-20c9e07cdbdb', true, { display: '6.74" IPS 90Hz', ram: '6 GB', storage: '128 GB', camera: '50 MP triple', battery: '5000 mAh' }],
-].map(([name, brand, price, oldPrice, img, featured, specifications], i) => ({
-  _id: `catalog-${i}`, slug: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-  name, brand: { name: brand, slug: brand.toLowerCase() }, price, oldPrice,
-  image: demoImg(img), featured, stock: i !== 5, category: 'mobile',
-  description: 'Rana Mobile Shop par available hai. Qeemat aur stock confirm karne ke liye WhatsApp karein.',
-  specifications, colors: ['Black', 'Blue'],
-}));
-const demoParts = [
-  ['Samsung A15 Battery 5000mAh', 'Samsung', 2850, 'battery'],
-  ['Redmi Note 13 LCD Panel', 'Xiaomi', 8900, 'panel'],
-  ['Infinix Hot 40i Battery', 'Infinix', 2400, 'battery'],
-  ['Tecno Spark 20 Display Panel', 'Tecno', 7200, 'panel'],
-].map(([name, brand, price, category], i) => ({
-  _id: `part-${i}`, slug: `part-${i}`, name,
-  brand: { name: brand, slug: brand.toLowerCase() }, price, oldPrice: null,
-  image: null, featured: false, stock: true, category,
-  description: 'Checking warranty ke saath available hai. WhatsApp par confirm karein.',
-  specifications: { type: categoryInfo(category).label, warranty: 'Checking warranty' }, colors: [],
-}));
-const demoAll = [...demoMobiles, ...demoParts];
+/* Shop catalog starts empty — products are added from the admin panel
+   (/admin) and saved in the browser. No demo/sample data. */
+const demoAll = [];
 const demoByCategory = (cat) => demoAll.filter((m) => m.category === cat);
 
 function localProducts() {
@@ -176,14 +144,6 @@ function SplashScreen() {
   );
 }
 
-function DemoBanner() {
-  return (
-    <div className="demo-banner reveal">
-      <i className="bi bi-info-circle" />
-      <span><b>Demo catalog</b> — backend abhi connect nahi, is liye sample mobiles aur sample prices dikh rahe hain. Live stock ke liye backend chalayen.</span>
-    </div>
-  );
-}
 
 function Layout({ children }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -393,9 +353,9 @@ function Home() {
   useEffect(() => {
     setLoading(true);
     Promise.all([
-      fetchOrDemo('/brands', demoBrands),
-      fetchOrDemo('/mobiles?featured=true', demoMobiles.filter((m) => m.featured)),
-      fetchOrDemo(`/mobiles?category=${selectedCategory}`, demoByCategory(selectedCategory)),
+      fetchOrDemo('/brands'),
+      fetchOrDemo('/mobiles?featured=true'),
+      fetchOrDemo(`/mobiles?category=${selectedCategory}`),
     ]).then(([b, f, l]) => {
       setBrands(b.data.slice(0, 6));
       setFeatured(f.data.slice(0, 4));
@@ -415,7 +375,7 @@ function Home() {
             <p>Mobiles, batteries, panels aur har spare part — trusted brands, saaf details aur sahi qeemat ke saath.</p>
             <form className="hero-search" onSubmit={(e) => { e.preventDefault(); navigate(`/mobiles?search=${encodeURIComponent(heroSearch)}`); }}>
               <i className="bi bi-search" />
-              <input value={heroSearch} onChange={(e) => setHeroSearch(e.target.value)} placeholder="Mobile search karein — maslan Galaxy A15" />
+              <input value={heroSearch} onChange={(e) => setHeroSearch(e.target.value)} placeholder="Mobile ya part search karein" />
               <button type="submit">Search</button>
             </form>
             <div className="d-flex gap-3 flex-wrap mt-3">
@@ -423,7 +383,7 @@ function Home() {
               <Link className="btn btn-outline-light btn-lg" to="/brands">View brands</Link>
             </div>
             <div className="hero-stats">
-              <div><strong>{brands.length || 6}+</strong><small>Brands</small></div>
+              <div><strong>{brands.length}</strong><small>Brands</small></div>
               <div><strong>{inventoryCategories.length}</strong><small>Categories</small></div>
               <div><strong>100%</strong><small>Checking warranty</small></div>
             </div>
@@ -433,10 +393,10 @@ function Home() {
               <div className="phone-notch" />
               <div className="phone-screen">
                 <small>RANA MOBILE</small>
-                <strong>Galaxy A15</strong>
-                <span className="phone-price">Rs. 42,999</span>
-                <div className="phone-chip-row"><span>8GB RAM</span><span>256GB</span></div>
-                <div className="phone-chip-row"><span>50MP</span><span>5000mAh</span></div>
+                <strong>Mobiles &amp; Parts</strong>
+                <span className="phone-price">Sahi qeemat, bharosa</span>
+                <div className="phone-chip-row"><span>Batteries</span><span>Panels</span></div>
+                <div className="phone-chip-row"><span>Chargers</span><span>ICs</span></div>
                 <span className="phone-cta">Order on WhatsApp</span>
               </div>
             </div>
@@ -447,13 +407,12 @@ function Home() {
         </div>
         <div className="brand-marquee" aria-hidden="true">
           <div className="brand-track">
-            {[...demoBrands, ...demoBrands].map((b, i) => <span key={i}>{b.name}<em>✦</em></span>)}
+            {[...inventoryCategories.slice(0, 8), ...inventoryCategories.slice(0, 8)].map((c, i) => <span key={i}>{c.label}<em>✦</em></span>)}
           </div>
         </div>
       </section>
 
       <main className="container py-5">
-        {demo && <DemoBanner />}
         <SectionHeading eyebrow="Shop by category" title="Har part, ek jagah" />
         <CategoryLinks selectedCategory={selectedCategory} onSelectCategory={setSelectedCategory} />
 
@@ -462,7 +421,7 @@ function Home() {
         {loading ? <Skeletons /> : (
           <div className="mobile-grid">
             {latest.length ? latest.map((m) => <MobileCard key={m._id} mobile={m} />)
-              : <Empty text={`No ${selectedCategoryInfo.label.toLowerCase()} found.`} />}
+              : <Empty text="Abhi products add nahi hue — admin panel (/admin) se add karein." />}
           </div>
         )}
 
@@ -473,7 +432,7 @@ function Home() {
         {loading ? <Skeletons count={4} /> : (
           <div className="mobile-grid">
             {featured.length ? featured.map((m) => <MobileCard key={m._id} mobile={m} />)
-              : <Empty text="Featured mobiles are coming soon." />}
+              : <Empty text="Abhi featured products nahi hain — admin panel se add karein." />}
           </div>
         )}
 
@@ -513,15 +472,13 @@ function Brands() {
   const [demo, setDemo] = useState(false);
   useReveal(brands.length);
   useEffect(() => {
-    fetchOrDemo(`/brands${search ? `?search=${encodeURIComponent(search)}` : ''}`,
-      demoBrands.filter((b) => b.name.toLowerCase().includes(search.toLowerCase())))
+    fetchOrDemo(`/brands${search ? `?search=${encodeURIComponent(search)}` : ''}`)
       .then(({ data, demo: d }) => { setBrands(data); setDemo(d); });
   }, [search]);
   return (
     <Layout>
       <main className="container page-space">
         <SectionHeading eyebrow="The collection" title="Shop by brand" />
-        {demo && <DemoBanner />}
         <div className="search-box mb-4">
           <i className="bi bi-search" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search brands" />
@@ -551,7 +508,7 @@ function Mobiles() {
 
   useEffect(() => {
     setLoading(true);
-    fetchOrDemo('/mobiles?category=mobile', demoMobiles)
+    fetchOrDemo('/mobiles?category=mobile')
       .then(({ data, demo: d }) => { setAll(data); setDemo(d); })
       .finally(() => setLoading(false));
   }, []);
@@ -581,7 +538,6 @@ function Mobiles() {
     <Layout>
       <main className="container page-space">
         <SectionHeading eyebrow="The collection" title="Find your next mobile" />
-        {demo && <DemoBanner />}
         <div className="filter-panel reveal">
           <div className="search-box grow">
             <i className="bi bi-search" />
@@ -628,7 +584,7 @@ function InventoryPage() {
 
   useEffect(() => {
     setLoading(true);
-    fetchOrDemo(`/mobiles?category=${category.key}&stock=true`, demoByCategory(category.key))
+    fetchOrDemo(`/mobiles?category=${category.key}&stock=true`)
       .then(({ data, demo: d }) => { setItems(data); setDemo(d); })
       .finally(() => setLoading(false));
   }, [category.key]);
@@ -647,7 +603,6 @@ function InventoryPage() {
     <Layout>
       <main className="container page-space">
         <SectionHeading eyebrow="Inventory section" title={category.label} />
-        {demo && <DemoBanner />}
         <div className="search-box mb-4">
           <i className="bi bi-search" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${category.label.toLowerCase()}`} />
@@ -678,16 +633,13 @@ function InventoryPage() {
 
 function BrandDetails() {
   const { slug } = useParams();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(undefined);
   useReveal(data?.mobiles?.length || 0);
   useEffect(() => {
-    const demoBrand = demoBrands.find((b) => b.slug === slug);
-    fetchOrDemo(`/brands/${slug}`, demoBrand ? {
-      brand: demoBrand,
-      mobiles: demoAll.filter((m) => m.brand.slug === slug),
-    } : null).then(({ data: d }) => setData(d));
+    fetchOrDemo(`/brands/${slug}`).then(({ data: d }) => setData(d));
   }, [slug]);
-  if (!data) return <Layout><Loading /></Layout>;
+  if (data === undefined) return <Layout><Loading /></Layout>;
+  if (!data) return <Layout><main className="container page-space"><Empty text="Ye brand nahi mila." /></main></Layout>;
   return (
     <Layout>
       <main className="container page-space">
@@ -712,7 +664,7 @@ function BrandDetails() {
 
 function MobileDetails() {
   const { slug } = useParams();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(undefined);
   const [related, setRelated] = useState([]);
   const [months, setMonths] = useState(12);
   const [copied, setCopied] = useState(false);
@@ -721,23 +673,22 @@ function MobileDetails() {
   useReveal(related.length);
 
   useEffect(() => {
-    const demoItem = demoAll.find((m) => m.slug === slug);
-    fetchOrDemo(`/mobiles/${slug}`, demoItem ? { mobile: demoItem } : null)
+    fetchOrDemo(`/mobiles/${slug}`)
       .then(({ data: d }) => setData(d));
   }, [slug]);
 
   useEffect(() => {
     if (!data?.mobile) return;
     const m = data.mobile;
-    fetchOrDemo(`/mobiles?category=${m.category || 'mobile'}`,
-      demoAll.filter((x) => x.category === (m.category || 'mobile')))
+    fetchOrDemo(`/mobiles?category=${m.category || 'mobile'}`)
       .then(({ data: list }) => setRelated(
         list.filter((x) => x._id !== m._id && x.brand?.name === m.brand?.name)
           .concat(list.filter((x) => x._id !== m._id && x.brand?.name !== m.brand?.name))
           .slice(0, 4)));
   }, [data]);
 
-  if (!data) return <Layout><Loading /></Layout>;
+  if (data === undefined) return <Layout><Loading /></Layout>;
+  if (!data) return <Layout><main className="container page-space"><Empty text="Ye product nahi mila." /></main></Layout>;
   const { mobile } = data;
   const discount = mobile.oldPrice > mobile.price
     ? Math.round(((mobile.oldPrice - mobile.price) / mobile.oldPrice) * 100) : 0;
@@ -752,7 +703,6 @@ function MobileDetails() {
         <Link className="back-link" to={`/brands/${mobile.brand.slug}`}>
           <i className="bi bi-arrow-left" /> Back to {mobile.brand.name}
         </Link>
-        {mobile.demo && <DemoBanner />}
         <div className="product-detail">
           <div className="product-photo reveal">
             {discount > 0 && <span className="badge-discount big">-{discount}% OFF</span>}
