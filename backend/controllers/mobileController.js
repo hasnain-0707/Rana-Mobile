@@ -12,12 +12,24 @@ export async function listMobiles(req, res) {
   if (req.query.minPrice) filter.price.$gte = Number(req.query.minPrice);
   if (req.query.maxPrice) filter.price.$lte = Number(req.query.maxPrice);
   if (req.query.search) filter.name = { $regex: req.query.search, $options: 'i' };
-  const sort = req.query.sort === 'price-desc' ? { price: -1 } : req.query.sort === 'price-asc' ? { price: 1 } : { createdAt: -1 };
-  res.json(await Mobile.find(filter).populate('brand', 'name slug logo').sort(sort));
+  const sort = req.query.sort === 'price-desc' ? { price: -1 }
+    : req.query.sort === 'price-asc' ? { price: 1 }
+    : req.query.sort === 'popular' ? { views: -1 }
+    : req.query.sort === 'name' ? { name: 1 }
+    : { createdAt: -1 };
+  const query = Mobile.find(filter).populate('brand', 'name slug logo').sort(sort);
+  if (req.query.page) {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+    const total = await Mobile.countDocuments(filter);
+    const items = await query.skip((page - 1) * limit).limit(limit);
+    return res.json({ items, total, page, pages: Math.ceil(total / limit) });
+  }
+  res.json(await query);
 }
 
 export async function getMobile(req, res) {
-  const mobile = await Mobile.findOne({ slug: req.params.slug }).populate('brand', 'name slug logo');
+  const mobile = await Mobile.findOneAndUpdate({ slug: req.params.slug }, { $inc: { views: 1 } }, { new: true }).populate('brand', 'name slug logo');
   if (!mobile) return res.status(404).json({ message: 'Mobile not found' });
   const related = await Mobile.find({ category: mobile.category, brand: mobile.brand._id, _id: { $ne: mobile._id } }).limit(4).populate('brand', 'name slug');
   res.json({ mobile, related });
@@ -83,4 +95,12 @@ export async function deleteMobile(req, res) {
   const mobile = await Mobile.findByIdAndDelete(req.params.id);
   if (!mobile) return res.status(404).json({ message: 'Mobile not found' });
   res.json({ message: 'Mobile deleted' });
+}
+
+export async function popularMobiles(req, res) {
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 8));
+  const mobiles = await Mobile.find({ stock: true })
+    .sort({ views: -1, createdAt: -1 }).limit(limit)
+    .populate('brand', 'name slug logo');
+  res.json(mobiles);
 }

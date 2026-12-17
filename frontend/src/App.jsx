@@ -867,6 +867,8 @@ function Contact() {
   const [form, setForm] = useState({ name: '', product: '', message: '' });
   const send = (e) => {
     e.preventDefault();
+    // Save the inquiry in the backend too (admin can see it later); WhatsApp still opens.
+    api.post('/inquiries', { name: form.name, product: form.product, message: form.message }).catch(() => {});
     const text = `Assalam o Alaikum, mera naam ${form.name || '—'} hai. ` +
       (form.product ? `Mujhe ${form.product} ke baray mein maloomat chahiye. ` : '') + form.message;
     window.open(waLink(text), '_blank');

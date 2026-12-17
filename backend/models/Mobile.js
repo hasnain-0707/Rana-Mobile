@@ -15,6 +15,8 @@ const mobileSchema = new mongoose.Schema({
   },
   colors: [String],
   stock: { type: Boolean, default: true },
+  quantity: { type: Number, default: 0, min: 0 },
+  views: { type: Number, default: 0, min: 0 },
   featured: { type: Boolean, default: false }
 }, { timestamps: true });
 
