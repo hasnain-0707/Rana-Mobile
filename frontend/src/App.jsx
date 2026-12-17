@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import api, { assetUrl } from './services/api';
-import AdminAuth from './admin/AdminAuth.jsx';
+/* Frontend-only mode: no backend server needed. Catalog lives in this file +
+   admin-added products/inquiries in the browser localStorage. */
+const assetUrl = (path) => path || '';
 import MobileIconBadge from './components/MobileIconBadge.jsx';
 
 /* Shop contact — set VITE_WHATSAPP_NUMBER / VITE_SHOP_EMAIL in frontend/.env */
@@ -51,7 +52,7 @@ const brandLabel = (mobile) => mobile.brand?.name || mobile.name;
 /* Demo catalog — shown only when the backend API is unreachable or empty,
    so the shop never looks blank. Clearly labelled in the UI. */
 const demoBrands = ['Samsung', 'Apple', 'Xiaomi', 'Infinix', 'Tecno', 'Vivo'].map((name) => ({
-  _id: `demo-brand-${name}`, name, slug: name.toLowerCase(), modelCount: 2, demo: true,
+  _id: `brand-${name}`, name, slug: name.toLowerCase(), modelCount: 2,
 }));
 const demoImg = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=900&q=85`;
 const demoMobiles = [
@@ -64,10 +65,10 @@ const demoMobiles = [
   ['Samsung Galaxy A05s', 'Samsung', 38999, null, 'photo-1574944985070-8f3ebc6b79d2', false, { display: '6.7" PLS LCD 90Hz', ram: '6 GB', storage: '128 GB', camera: '50 MP triple', battery: '5000 mAh' }],
   ['Redmi 13C', 'Xiaomi', 31999, 34999, 'photo-1601784551446-20c9e07cdbdb', true, { display: '6.74" IPS 90Hz', ram: '6 GB', storage: '128 GB', camera: '50 MP triple', battery: '5000 mAh' }],
 ].map(([name, brand, price, oldPrice, img, featured, specifications], i) => ({
-  _id: `demo-${i}`, slug: `demo-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+  _id: `catalog-${i}`, slug: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
   name, brand: { name: brand, slug: brand.toLowerCase() }, price, oldPrice,
-  image: demoImg(img), featured, stock: i !== 5, category: 'mobile', demo: true,
-  description: 'Demo listing — connect the backend to show live shop stock and prices.',
+  image: demoImg(img), featured, stock: i !== 5, category: 'mobile',
+  description: 'Rana Mobile Shop par available hai. Qeemat aur stock confirm karne ke liye WhatsApp karein.',
   specifications, colors: ['Black', 'Blue'],
 }));
 const demoParts = [
@@ -76,24 +77,55 @@ const demoParts = [
   ['Infinix Hot 40i Battery', 'Infinix', 2400, 'battery'],
   ['Tecno Spark 20 Display Panel', 'Tecno', 7200, 'panel'],
 ].map(([name, brand, price, category], i) => ({
-  _id: `demo-part-${i}`, slug: `demo-part-${i}`, name,
+  _id: `part-${i}`, slug: `part-${i}`, name,
   brand: { name: brand, slug: brand.toLowerCase() }, price, oldPrice: null,
-  image: null, featured: false, stock: true, category, demo: true,
-  description: 'Demo part listing — connect the backend for live stock.',
+  image: null, featured: false, stock: true, category,
+  description: 'Checking warranty ke saath available hai. WhatsApp par confirm karein.',
   specifications: { type: categoryInfo(category).label, warranty: 'Checking warranty' }, colors: [],
 }));
 const demoAll = [...demoMobiles, ...demoParts];
 const demoByCategory = (cat) => demoAll.filter((m) => m.category === cat);
 
-async function fetchOrDemo(path, demoData) {
-  try {
-    const r = await api.get(path);
-    const data = r.data;
-    const empty = Array.isArray(data) ? data.length === 0 : !data;
-    return empty ? { data: demoData, demo: true } : { data, demo: false };
-  } catch {
-    return { data: demoData, demo: true };
+function localProducts() {
+  try { return JSON.parse(localStorage.getItem('rana_products')) || []; } catch { return []; }
+}
+function getCatalog() { return [...localProducts(), ...demoAll]; }
+function catalogBrands() {
+  const map = new Map();
+  getCatalog().forEach((m) => {
+    const name = m.brand?.name; if (!name) return;
+    const slug = m.brand.slug || name.toLowerCase();
+    if (!map.has(slug)) map.set(slug, { _id: `brand-${name}`, name, slug, modelCount: 0 });
+    map.get(slug).modelCount += 1;
+  });
+  return [...map.values()];
+}
+async function fetchOrDemo(path) {
+  const [pathname, query = ''] = path.split('?');
+  const params = new URLSearchParams(query);
+  const catalog = getCatalog();
+  if (pathname === '/brands') {
+    const search = (params.get('search') || '').toLowerCase();
+    return { data: catalogBrands().filter((b) => !search || b.name.toLowerCase().includes(search)), demo: false };
   }
+  if (pathname.startsWith('/brands/')) {
+    const slug = pathname.split('/')[2];
+    const brand = catalogBrands().find((b) => b.slug === slug);
+    return { data: brand ? { brand, mobiles: catalog.filter((m) => m.brand.slug === slug) } : null, demo: false };
+  }
+  if (pathname === '/mobiles') {
+    let list = catalog;
+    if (params.get('category')) list = list.filter((m) => m.category === params.get('category'));
+    if (params.get('featured') === 'true') list = list.filter((m) => m.featured);
+    if (params.get('stock') === 'true') list = list.filter((m) => m.stock);
+    return { data: list, demo: false };
+  }
+  if (pathname.startsWith('/mobiles/')) {
+    const slug = pathname.split('/')[2];
+    const mobile = catalog.find((m) => m.slug === slug);
+    return { data: mobile ? { mobile } : null, demo: false };
+  }
+  return { data: [], demo: false };
 }
 
 /* Favourites + Compare stored in localStorage, synced across components */
@@ -867,8 +899,12 @@ function Contact() {
   const [form, setForm] = useState({ name: '', product: '', message: '' });
   const send = (e) => {
     e.preventDefault();
-    // Save the inquiry in the backend too (admin can see it later); WhatsApp still opens.
-    api.post('/inquiries', { name: form.name, product: form.product, message: form.message }).catch(() => {});
+    // Inquiry browser mein save hoti hai (admin panel mein dikhti hai); WhatsApp bhi khulta hai.
+    try {
+      const saved = JSON.parse(localStorage.getItem('rana_inquiries')) || [];
+      saved.unshift({ ...form, at: new Date().toISOString() });
+      localStorage.setItem('rana_inquiries', JSON.stringify(saved));
+    } catch { /* noop */ }
     const text = `Assalam o Alaikum, mera naam ${form.name || '—'} hai. ` +
       (form.product ? `Mujhe ${form.product} ke baray mein maloomat chahiye. ` : '') + form.message;
     window.open(waLink(text), '_blank');
@@ -917,6 +953,113 @@ function Contact() {
   );
 }
 
+/* Local admin — no backend. Password: rana123 (change ADMIN_PASSWORD below).
+   Added products + customer inquiries live in this browser localStorage. */
+const ADMIN_PASSWORD = 'rana123';
+function LocalAdmin() {
+  const [unlocked, setUnlocked] = useState(sessionStorage.getItem('rana_admin') === '1');
+  const [password, setPassword] = useState('');
+  const [products, setProducts] = useState(localProducts);
+  const [inquiries, setInquiries] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('rana_inquiries')) || []; } catch { return []; }
+  });
+  const [form, setForm] = useState({ name: '', brand: 'Samsung', price: '', category: 'mobile', image: '', stock: true, featured: false });
+  useReveal(products.length);
+
+  const saveProducts = (next) => { setProducts(next); localStorage.setItem('rana_products', JSON.stringify(next)); };
+  const addProduct = (e) => {
+    e.preventDefault();
+    const slug = form.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
+    saveProducts([{
+      _id: `local-${Date.now()}`, slug: `${slug}-${Date.now().toString(36)}`,
+      name: form.name.trim(),
+      brand: { name: form.brand.trim(), slug: form.brand.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') },
+      price: Number(form.price) || 0, oldPrice: null, image: form.image.trim() || null,
+      category: form.category, stock: form.stock, featured: form.featured,
+      description: 'Rana Mobile Shop par available hai. WhatsApp par confirm karein.',
+      specifications: {}, colors: [],
+    }, ...products]);
+    setForm({ ...form, name: '', price: '', image: '' });
+  };
+
+  if (!unlocked) {
+    return (
+      <Layout>
+        <main className="container page-space narrow">
+          <div className="eyebrow">Admin</div>
+          <h1>Shop admin login</h1>
+          <form className="contact-form" onSubmit={(e) => {
+            e.preventDefault();
+            if (password === ADMIN_PASSWORD) { sessionStorage.setItem('rana_admin', '1'); setUnlocked(true); }
+            else alert('Password ghalat hai');
+          }}>
+            <input type="password" placeholder="Admin password" value={password}
+              onChange={(e) => setPassword(e.target.value)} required />
+            <button className="btn btn-dark btn-lg" type="submit">Login</button>
+          </form>
+        </main>
+      </Layout>
+    );
+  }
+  return (
+    <Layout>
+      <main className="container page-space">
+        <SectionHeading eyebrow="Admin panel" title="Products aur inquiries" />
+        <div className="filter-panel" style={{ display: 'block' }}>
+          <h4>Naya product add karein</h4>
+          <form className="contact-form" style={{ border: 0, padding: 0, marginTop: 12 }} onSubmit={addProduct}>
+            <input required placeholder="Product naam — maslan Samsung Galaxy A16" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input required placeholder="Brand — maslan Samsung" value={form.brand}
+              onChange={(e) => setForm({ ...form, brand: e.target.value })} />
+            <input required type="number" min="0" placeholder="Qeemat (Rs.)" value={form.price}
+              onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              {inventoryCategories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+            <input placeholder="Photo ka link (optional)" value={form.image}
+              onChange={(e) => setForm({ ...form, image: e.target.value })} />
+            <label className="check-chip"><input type="checkbox" checked={form.stock}
+              onChange={(e) => setForm({ ...form, stock: e.target.checked })} /> In stock</label>
+            <label className="check-chip"><input type="checkbox" checked={form.featured}
+              onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> Featured</label>
+            <button className="btn btn-success btn-lg" type="submit">Product add karein</button>
+          </form>
+        </div>
+
+        <h3 className="mt-5">Admin ke add kiye products ({products.length})</h3>
+        {products.length ? (
+          <div className="mobile-grid">
+            {products.map((m) => (
+              <div key={m._id}>
+                <MobileCard mobile={m} />
+                <button type="button" className="btn btn-outline-danger btn-sm mt-2"
+                  onClick={() => saveProducts(products.filter((x) => x._id !== m._id))}>Delete karein</button>
+              </div>
+            ))}
+          </div>
+        ) : <Empty text="Abhi koi product add nahi kiya — upar form se add karein." />}
+
+        <h3 className="mt-5">Customer inquiries ({inquiries.length})</h3>
+        {inquiries.length ? inquiries.map((inq, i) => (
+          <div className="faq" key={i} style={{ marginTop: 10 }}>
+            <details open>
+              <summary>{inq.name} — {inq.product || 'General inquiry'}</summary>
+              <p>{inq.message}</p>
+              <small>{new Date(inq.at).toLocaleString()}</small>
+            </details>
+          </div>
+        )) : <Empty text="Abhi koi inquiry nahi aayi." />}
+        {inquiries.length > 0 && (
+          <button type="button" className="btn btn-outline-danger mt-3" onClick={() => {
+            localStorage.removeItem('rana_inquiries'); setInquiries([]);
+          }}>Inquiries clear karein</button>
+        )}
+      </main>
+    </Layout>
+  );
+}
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   useEffect(() => {
@@ -934,8 +1077,8 @@ export default function App() {
       <Route path="/mobiles/:slug" element={<MobileDetails />} />
       <Route path="/compare" element={<Compare />} />
       <Route path="/contact" element={<Contact />} />
-      <Route path="/admin" element={<AdminAuth />} />
-      <Route path="/admin/*" element={<AdminAuth />} />
+      <Route path="/admin" element={<LocalAdmin />} />
+      <Route path="/admin/*" element={<LocalAdmin />} />
       <Route path="*" element={<Layout><div className="container page-space"><h1>Page not found.</h1><Link to="/">Return home</Link></div></Layout>} />
     </Routes>
   );

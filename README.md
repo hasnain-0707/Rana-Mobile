@@ -1,5 +1,11 @@
 # Rana Mobile Shop
 
+> **Frontend-only mode (current):** backend chalane ki zaroorat nahi.
+> `START.bat` double-click karo ya `frontend` mein `npm install` + `npm run dev`.
+> Products catalog code mein hai; admin panel (`/admin`, password `rana123`)
+> se add kiye products aur customer inquiries browser localStorage mein save hote hain.
+> Neeche wala backend setup optional hai, sirf agar kabhi database chahiye ho.
+
 Full-stack mobile catalog with a React frontend, Express API, MongoDB, JWT admin authentication, and Multer image uploads.
 
 ## Setup
